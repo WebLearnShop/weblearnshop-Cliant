@@ -227,6 +227,15 @@ export function apiUrl(path: string): string {
   return `${RAW_API_BASE}/api${path}`;
 }
 
+export function resolveApiMediaUrl(rawUrl?: string): string {
+  const s = String(rawUrl ?? "").trim();
+  if (!s) return "";
+  if (s.startsWith("/api/") && RAW_API_BASE) {
+    return `${RAW_API_BASE}${s}`;
+  }
+  return s;
+}
+
 export async function api<T = any>(path: string, method = "GET", body?: unknown): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",

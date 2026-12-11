@@ -1,6 +1,7 @@
 import { ChangeEvent, FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { put } from "@vercel/blob/client";
 import { ABOUT } from "./About";
-import { api, can, emitAuthChange, getToken, Row, safeHref, safeImg, setToken, toastOk, useLoad, User } from "./api";
+import { api, apiUrl, can, emitAuthChange, getToken, Row, safeHref, safeImg, setToken, toastOk, useLoad, User } from "./api";
 import aboutStudioImg from "./assets/images/about_studio_collab_1796336475402.jpg";
 import heroTeamImg from "./assets/images/hero_agency_team_1796336475029.jpg";
 import heroCommerceImg from "./assets/images/hero_mobile_commerce_1796336475280.jpg";
@@ -5520,36 +5521,71 @@ export function AdminCoursesPanel({ me }: { me: User }) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (file.size > 150 * 1024 * 1024) {
-      err(new Error("Video file is too large (max 150 MB). You can also paste a YouTube/Drive/MP4 URL."));
+    if (file.size > 500 * 1024 * 1024) {
+      err(new Error("Video file is too large (max 500 MB). You can also paste a YouTube/Drive/MP4 URL."));
       return;
     }
     setUploadingVideo(true);
     try {
-      const tok = getToken();
-      const headers: Record<string, string> = {
-        "Content-Type": file.type || "application/octet-stream",
-        "X-Requested-With": "XMLHttpRequest",
-        "x-file-name": file.name,
-      };
-      if (tok) headers.Authorization = `Bearer ${tok}`;
-      const resp = await fetch("/api/admin/course-videos/upload", {
-        method: "POST",
-        credentials: "same-origin",
-        headers,
-        body: file,
+      const tokRes = await api<{
+        ok?: boolean;
+        mode?: "blob" | "local" | "unconfigured";
+        clientToken?: string;
+        pathname?: string;
+        error?: string;
+      }>("/admin/course-videos/blob-token", "POST", {
+        fileName: file.name,
+        contentType: file.type || "video/mp4",
+        size: file.size,
       });
-      const json = await resp.json().catch(() => ({}));
-      if (!resp.ok || !json?.videoUrl) {
-        throw new Error(json?.error || "Video upload failed.");
+
+      if (tokRes?.mode === "unconfigured") {
+        throw new Error(
+          tokRes.error || "Video storage is not configured on the server (BLOB_READ_WRITE_TOKEN required)."
+        );
       }
+
+      let uploadedUrl = "";
+
+      if (tokRes?.mode === "blob" && tokRes.clientToken && tokRes.pathname) {
+        const blob = await put(tokRes.pathname, file, {
+          access: "public",
+          token: tokRes.clientToken,
+          contentType: file.type || "video/mp4",
+          multipart: file.size > 8 * 1024 * 1024,
+        });
+        uploadedUrl = blob.url;
+      } else {
+        if (file.size > 150 * 1024 * 1024) {
+          throw new Error("Local fallback video upload limit is 150 MB. Configure BLOB_READ_WRITE_TOKEN for larger files.");
+        }
+        const tok = getToken();
+        const headers: Record<string, string> = {
+          "Content-Type": file.type || "application/octet-stream",
+          "X-Requested-With": "XMLHttpRequest",
+          "x-file-name": file.name,
+        };
+        if (tok) headers.Authorization = `Bearer ${tok}`;
+        const resp = await fetch(apiUrl("/admin/course-videos/upload"), {
+          method: "POST",
+          credentials: import.meta.env.VITE_API_BASE_URL ? "include" : "same-origin",
+          headers,
+          body: file,
+        });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok || !json?.videoUrl) {
+          throw new Error(json?.error || "Video upload failed.");
+        }
+        uploadedUrl = String(json.videoUrl);
+      }
+
       if (target === "new") {
-        setRecVideoUrl(String(json.videoUrl));
+        setRecVideoUrl(uploadedUrl);
         if (!recTitle.trim()) {
           setRecTitle(file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "));
         }
       } else {
-        setEditRecVideoUrl(String(json.videoUrl));
+        setEditRecVideoUrl(uploadedUrl);
       }
       ok("Video uploaded ✔");
     } catch (e2) {
@@ -9013,7 +9049,8 @@ export function AdminCoursesPanel({ me }: { me: User }) {
                                       : isInput
                                         ? `📥 Assignment (${Array.isArray(l.inputFields) ? l.inputFields.length : 1} Input Box${Array.isArray(l.inputFields) && l.inputFields.length === 1 ? "" : "es"})${lTiers.length > 0 ? " · Late = No Reward" : ""}`
                                         : hasVideo
-                                          ? String(l.videoUrl).startsWith("/api/course-videos/")
+                                          ? String(l.videoUrl).startsWith("/api/course-videos/") ||
+                                            String(l.videoUrl).includes(".blob.vercel-storage.com/")
                                             ? "🎥 Uploaded Video"
                                             : "▶ Video URL Attached"
                                           : isNote

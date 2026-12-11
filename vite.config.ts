@@ -4,7 +4,7 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig({
-  root: __dirname,
+  root: import.meta.dirname,
   plugins: [
     react(),
     {
@@ -12,8 +12,8 @@ export default defineConfig({
       apply: 'build',
       closeBundle(error?: Error): void {
         if (error) return;
-        const distDir = path.resolve(__dirname, 'dist');
-        const srcAssets = path.resolve(__dirname, 'src/assets');
+        const distDir = path.resolve(import.meta.dirname, 'dist');
+        const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
         const distAssets = path.resolve(distDir, 'src/assets');
         if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
           fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -22,7 +22,7 @@ export default defineConfig({
     },
   ],
   build: {
-    outDir: path.resolve(__dirname, 'dist'),
+    outDir: path.resolve(import.meta.dirname, 'dist'),
     emptyOutDir: true,
   },
   server: {

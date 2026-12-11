@@ -1,5 +1,5 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { api, Row, safeImg, toastErr, toastOk, User } from "./api";
+import { api, resolveApiMediaUrl, Row, safeImg, toastErr, toastOk, User } from "./api";
 import heroArchImg from "./assets/images/hero_web_architecture_1796336475311.jpg";
 import heroTeamImg from "./assets/images/hero_agency_team_1796336475029.jpg";
 import heroCommerceImg from "./assets/images/hero_mobile_commerce_1796336475280.jpg";
@@ -151,6 +151,10 @@ function resolveVideoKind(raw: unknown): ResolvedVideo {
       return { kind: "canvas", url: "" };
     }
     const host = u.hostname.toLowerCase();
+    // Vercel Blob protected course videos
+    if (host.endsWith(".blob.vercel-storage.com")) {
+      return { kind: "local", url: s };
+    }
     // YouTube
     if (host === "youtu.be" || host.endsWith(".youtu.be")) {
       const id = u.pathname.replace(/^\/+/, "").split("/")[0] || "";
@@ -632,7 +636,7 @@ function ProtectedCoursePlayer({
         `/courses/${encodeURIComponent(course.id)}/lessons/${encodeURIComponent(lesson.id)}/video-ticket`
       )
         .then((res) => {
-          if (!cancelled && res?.url) setTicketUrl(res.url);
+          if (!cancelled && res?.url) setTicketUrl(resolveApiMediaUrl(res.url));
         })
         .catch(() => {});
       return () => {
